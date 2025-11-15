@@ -1,0 +1,355 @@
+<!doctype html>
+
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>Forge Arena — Mobile Prototype</title>
+  <style>
+    html,body { margin:0; padding:0; height:100%; background:#0b1220; color:#eef; font-family:Inter, system-ui, -apple-system, sans-serif; }
+    #container { display:flex; flex-direction:column; height:100vh; }
+    #top { padding:8px; background:linear-gradient(90deg,#0f1724,#071024); display:flex; align-items:center; gap:8px; }
+    h1 { font-size:16px; margin:0; }#main { display:flex; flex:1; gap:8px; padding:8px; }
+#editor { width:360px; max-width:40%; background:rgba(255,255,255,0.04); border-radius:12px; padding:12px; overflow:auto; }
+label { display:block; font-size:12px; margin-top:8px; }
+select,input[type=range],input[type=number] { width:100%; }
+.modules { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.module { background:rgba(255,255,255,0.03); padding:6px 8px; border-radius:8px; font-size:12px; }
+button.primary { margin-top:12px; width:100%; padding:10px; border-radius:10px; border:none; font-weight:600; background:#06b6d4; color:#032; }
+
+#gameArea { flex:1; min-width:0; background:#081025; position:relative; border-radius:12px; overflow:hidden; }
+#infoBar { position:absolute; left:10px; top:10px; z-index:20; background:rgba(0,0,0,0.35); padding:8px; border-radius:8px; font-size:13px; }
+#controls { position:absolute; right:10px; bottom:10px; z-index:20; display:flex; gap:8px; }
+.btn { background:rgba(255,255,255,0.06); border-radius:10px; padding:12px 16px; font-weight:600; }
+
+/* mobile-friendly small layout adjustments */
+@media(max-width:720px){
+  #main{ flex-direction:column; }
+  #editor{ width:100%; max-width:100%; height:260px; }
+}
+
+  </style>
+  <!-- Phaser 3 CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.60.0/dist/phaser.min.js"></script>
+</head>
+<body>
+  <div id="container">
+    <div id="top">
+      <h1>Forge Arena — Create a hero, then enter the arena (mobile-ready)</h1>
+      <div style="flex:1"></div>
+      <small>Prototype v1</small>
+    </div><div id="main">
+  <div id="editor">
+    <label>Hero Name
+      <input id="heroName" type="text" value="Forged Hero" />
+    </label>
+
+    <label>Archetype
+      <select id="archetype">
+        <option value="marksman">Marksman</option>
+        <option value="mage">Mage</option>
+        <option value="assassin">Assassin</option>
+        <option value="tank">Tank</option>
+        <option value="support">Support</option>
+        <option value="bruiser">Bruiser</option>
+      </select>
+    </label>
+
+    <label>Primary Stat (points pool 10)
+      <input id="statPoints" type="range" min="0" max="10" value="5" />
+      <div style="display:flex;gap:8px;align-items:center;">
+        <div style="flex:1">STR <input id="str" type="number" min="0" max="10" value="2" style="width:56px"/></div>
+        <div style="flex:1">DEX <input id="dex" type="number" min="0" max="10" value="3" style="width:56px"/></div>
+        <div style="flex:1">INT <input id="int" type="number" min="0" max="10" value="3" style="width:56px"/></div>
+      </div>
+    </label>
+
+    <label>Choose up to 3 Modules (abilities)
+      <div class="modules">
+        <label class="module"><input type="checkbox" class="moduleCB" value="dash"/> Dash</label>
+        <label class="module"><input type="checkbox" class="moduleCB" value="projectile"/> Projectile</label>
+        <label class="module"><input type="checkbox" class="moduleCB" value="aoe"/> AOE</label>
+        <label class="module"><input type="checkbox" class="moduleCB" value="heal"/> Heal</label>
+        <label class="module"><input type="checkbox" class="moduleCB" value="summon"/> Summon</label>
+        <label class="module"><input type="checkbox" class="moduleCB" value="stun"/> Stun</label>
+      </div>
+    </label>
+
+    <label>Ultimate Style
+      <select id="ultiStyle">
+        <option value="transform">Transform (self-buff)</option>
+        <option value="bigAoE">Big AOE</option>
+        <option value="summon">Summon</option>
+      </select>
+    </label>
+
+    <button class="primary" id="createHero">Create & Enter Arena</button>
+    <small style="display:block;margin-top:10px;opacity:0.8;">Tip: This prototype exports hero data as JSON and runs a basic arena scene with touch controls.</small>
+
+  </div>
+
+  <div id="gameArea">
+    <div id="infoBar">Not in match</div>
+    <div id="controls" style="display:none">
+      <button id="btnAttack" class="btn">Attack</button>
+      <button id="btnAbility" class="btn">Use Ability</button>
+    </div>
+  </div>
+</div>
+
+  </div>  <script>
+  // --- Simple data model and UI handling ---
+  const MAX_MODULES = 3;
+  function readHeroFromUI(){
+    const name = document.getElementById('heroName').value || 'Forged';
+    const archetype = document.getElementById('archetype').value;
+    const str = parseInt(document.getElementById('str').value)||0;
+    const dex = parseInt(document.getElementById('dex').value)||0;
+    const intel = parseInt(document.getElementById('int').value)||0;
+    const modules = Array.from(document.querySelectorAll('.moduleCB:checked')).map(x=>x.value).slice(0,MAX_MODULES);
+    const ultiStyle = document.getElementById('ultiStyle').value;
+    return { name, archetype, stats:{str,dex,int:intel}, modules, ultiStyle };
+  }
+
+  document.getElementById('createHero').addEventListener('click',()=>{
+    const hero = readHeroFromUI();
+    startMatchWithHero(hero);
+  });
+
+  // Prevent too many module picks UI
+  document.querySelectorAll('.moduleCB').forEach(cb=>{
+    cb.addEventListener('change', ()=>{
+      const selected = document.querySelectorAll('.moduleCB:checked');
+      if(selected.length>MAX_MODULES){ cb.checked=false; }
+    });
+  });
+
+  // --- Phaser game config ---
+  let game; let heroDataGlobal;
+  const config = {
+    type: Phaser.AUTO,
+    parent: document.getElementById('gameArea'),
+    width: window.innerWidth * 0.6,
+    height: window.innerHeight * 0.78,
+    scale: { mode: Phaser.Scale.RESIZE, autoCenter: Phaser.Scale.CENTER_BOTH },
+    backgroundColor: '#081025',
+    scene: [BootScene, ArenaScene],
+    physics: { default:'arcade', arcade:{ debug:false } }
+  };
+
+  function startMatchWithHero(hero){
+    heroDataGlobal = hero;
+    // show controls
+    document.getElementById('controls').style.display='flex';
+    document.getElementById('infoBar').innerText = `Hero: ${hero.name} — ${hero.archetype}`;
+
+    if(game){
+      // restart scene with new hero
+      game.scene.stop('Arena');
+      game.scene.start('Arena', { hero });
+      return;
+    }
+    // create Phaser instance (we reference BootScene/ArenaScene below - they must exist before config usage)
+    game = new Phaser.Game(Object.assign({}, config, {scene:[BootScene,ArenaScene]}));
+    // once loaded, start Arena
+    game.scene.start('Arena', { hero });
+  }
+
+  // --- Scenes definitions (in-lined so config can refer to them) ---
+  function BootScene(){ Phaser.Scene.call(this,'Boot'); }
+  BootScene.prototype = Object.create(Phaser.Scene.prototype);
+  BootScene.prototype.constructor = BootScene;
+  BootScene.prototype.preload = function(){
+    // tiny white square as player sprite, using graphics to create texture
+  }
+  BootScene.prototype.create = function(){
+    this.scene.start('Arena');
+  }
+
+  function ArenaScene(){ Phaser.Scene.call(this,'Arena'); }
+  ArenaScene.prototype = Object.create(Phaser.Scene.prototype);
+  ArenaScene.prototype.constructor = ArenaScene;
+
+  ArenaScene.prototype.init = function(data){
+    this.heroSpec = data.hero || { name:'Anon', archetype:'marksman', stats:{str:2,dex:3,int:3}, modules:[] };
+  }
+
+  ArenaScene.prototype.preload = function(){
+    // nothing heavy to load in prototype
+  }
+
+  ArenaScene.prototype.create = function(){
+    const scene = this;
+    this.cameras.main.setBackgroundColor('#071022');
+    // create simple tiled ground
+    const w = this.scale.width; const h = this.scale.height;
+
+    // create player as a physics sprite (colored rectangle texture)
+    const g = this.add.graphics();
+    g.fillStyle(0xffffff,1); g.fillCircle(16,16,16); g.generateTexture('player',32,32); g.destroy();
+
+    this.player = this.physics.add.sprite(w/2, h/2, 'player');
+    this.player.setCollideWorldBounds(true);
+    this.player.hp = 100 + (this.heroSpec.stats.str*10);
+    this.player.maxHp = this.player.hp;
+    this.player.moveSpeed = 120 + (this.heroSpec.stats.dex * 10);
+
+    // set archetype bonuses
+    applyArchetypeBonuses(this.player, this.heroSpec.archetype);
+
+    // helpers
+    this.lastAbilityAt = 0; this.abilityCooldown = 1000; // ms
+
+    // create a dummy enemy for testing
+    const eg = this.add.graphics(); eg.fillStyle(0xff6666,1); eg.fillCircle(16,16,16); eg.generateTexture('enemy',32,32); eg.destroy();
+    this.enemy = this.physics.add.sprite(w/2 + 120, h/2, 'enemy');
+    this.enemy.hp = 200;
+
+    // UI hp bar
+    this.hpText = this.add.text(10,10,`HP: ${Math.floor(this.player.hp)}/${this.player.maxHp}`,{fontSize:'14px'}).setScrollFactor(0).setDepth(20);
+
+    // simple touch joystick - using pointer drag to move player
+    this.input.on('pointerdown', (p)=>{ this.pointerDown = p; });
+    this.input.on('pointerup', ()=>{ this.pointerDown=null; this.player.setAcceleration(0); this.player.setVelocity(0); });
+    this.input.on('pointermove', (p)=>{ if(this.pointerDown){
+      // move towards pointer
+      const speed = this.player.moveSpeed;
+      const angle = Phaser.Math.Angle.Between(this.player.x,this.player.y,p.x,p.y);
+      this.physics.velocityFromRotation(angle, speed, this.player.body.velocity);
+    }});
+
+    // hook HTML buttons
+    document.getElementById('btnAttack').onclick = ()=>{ this.performBasicAttack(); };
+    document.getElementById('btnAbility').onclick = ()=>{ this.performAbility(); };
+
+    // display hero modules
+    this.modulesText = this.add.text(10,30,'Modules: ' + this.heroSpec.modules.join(', '),{fontSize:'12px'}).setScrollFactor(0).setDepth(20);
+
+    // collisions
+    this.physics.add.overlap(this.player,this.enemy, ()=>{}, null, this);
+  }
+
+  ArenaScene.prototype.update = function(time,dt){
+    // update UI
+    this.hpText.setText(`HP: ${Math.floor(this.player.hp)}/${this.player.maxHp}`);
+
+    // simple enemy behavior - follow player slowly
+    if(this.enemy){
+      this.physics.moveToObject(this.enemy, this.player, 50);
+      // if close, damage player
+      if(Phaser.Math.Distance.Between(this.enemy.x,this.enemy.y,this.player.x,this.player.y) < 28){
+        // apply damage over time
+        this.player.hp -= 6 * (dt/1000);
+        if(this.player.hp<=0){ this.player.hp=0; this.scene.restart(); }
+      }
+    }
+  }
+
+  ArenaScene.prototype.performBasicAttack = function(){
+    // spawn a small projectile in facing direction (towards enemy)
+    const scene = this;
+    const target = this.enemy;
+    if(!target) return;
+    // compute damage from archetype & stats
+    const base = 12 + (this.heroSpec.stats.dex*2);
+    // immediate hit if close
+    if(Phaser.Math.Distance.Between(this.player.x,this.player.y,target.x,target.y) < 48){
+      target.hp -= base;
+      flash(target);
+      if(target.hp<=0){ target.destroy(); this.add.text(this.cameras.main.centerX-60,this.cameras.main.centerY,'Enemy Defeated',{fontSize:'18px'}).setDepth(30); }
+      return;
+    }
+    // ranged: create projectile
+    const proj = this.physics.add.sprite(this.player.x,this.player.y,'player').setScale(0.4);
+    const angle = Phaser.Math.Angle.Between(this.player.x,this.player.y,target.x,target.y);
+    this.physics.velocityFromRotation(angle, 320, proj.body.velocity);
+    proj.update = function(){ if(Phaser.Math.Distance.Between(proj.x,proj.y,target.x,target.y)<20){ target.hp -= base; flash(target); proj.destroy(); if(target.hp<=0){ target.destroy(); } } }
+    this.children.add(proj);
+  }
+
+  ArenaScene.prototype.performAbility = function(){
+    const now = this.time.now;
+    if(now - this.lastAbilityAt < this.abilityCooldown) return;
+    this.lastAbilityAt = now;
+    const mods = this.heroSpec.modules;
+    // simple priority: dash -> projectile -> aoe -> heal -> stun -> summon
+    if(mods.includes('dash')){ this.dashAbility(); }
+    else if(mods.includes('projectile')){ this.projectileAbility(); }
+    else if(mods.includes('aoe')){ this.aoeAbility(); }
+    else if(mods.includes('heal')){ this.healAbility(); }
+    else { this.transformUltimate(); }
+  }
+
+  ArenaScene.prototype.dashAbility = function(){
+    const dashSpeed = 520;
+    // quick burst towards pointer or enemy
+    const target = this.enemy || { x: this.player.x + 80, y:this.player.y };
+    const angle = Phaser.Math.Angle.Between(this.player.x,this.player.y,target.x,target.y);
+    this.physics.velocityFromRotation(angle, dashSpeed, this.player.body.velocity);
+    this.time.delayedCall(140, ()=>{ this.player.setVelocity(0); });
+    // damage enemies passed through
+    if(Phaser.Math.Distance.Between(this.player.x,this.player.y,this.enemy.x,this.enemy.y) < 48){ this.enemy.hp -= 30; flash(this.enemy); }
+  }
+
+  ArenaScene.prototype.projectileAbility = function(){
+    // big projectile that deals damage
+    const proj = this.physics.add.sprite(this.player.x,this.player.y,'player').setScale(0.6);
+    const target = this.enemy || { x: this.player.x + 160, y:this.player.y };
+    const angle = Phaser.Math.Angle.Between(this.player.x,this.player.y,target.x,target.y);
+    this.physics.velocityFromRotation(angle, 420, proj.body.velocity);
+    proj.update = ()=>{
+      if(!this.enemy) return; if(Phaser.Math.Distance.Between(proj.x,proj.y,this.enemy.x,this.enemy.y)<20){ this.enemy.hp -= 60; flash(this.enemy); proj.destroy(); }
+    };
+    this.children.add(proj);
+  }
+
+  ArenaScene.prototype.aoeAbility = function(){
+    const circle = this.add.circle(this.player.x,this.player.y,64,0xffaa00,0.25);
+    this.time.delayedCall(350, ()=>{ circle.destroy(); if(Phaser.Math.Distance.Between(this.player.x,this.player.y,this.enemy.x,this.enemy.y)<96){ this.enemy.hp -= 50; flash(this.enemy); } });
+  }
+
+  ArenaScene.prototype.healAbility = function(){
+    const healAmount = 40 + (this.heroSpec.stats.int * 6);
+    this.player.hp = Math.min(this.player.maxHp, this.player.hp + healAmount);
+  }
+
+  ArenaScene.prototype.transformUltimate = function(){
+    // temporary buff
+    const oldSpeed = this.player.moveSpeed;
+    this.player.moveSpeed *= 1.6;
+    this.time.delayedCall(5000, ()=>{ this.player.moveSpeed = oldSpeed; });
+  }
+
+  // small utility functions
+  function applyArchetypeBonuses(player, archetype){
+    switch(archetype){
+      case 'marksman': player.moveSpeed += 20; break;
+      case 'mage': player.maxHp -= 10; break;
+      case 'assassin': player.moveSpeed += 40; break;
+      case 'tank': player.maxHp += 60; player.hp += 60; break;
+      case 'support': player.maxHp += 10; break;
+      case 'bruiser': player.maxHp += 30; break;
+    }
+  }
+
+  function flash(target){
+    if(!target) return;
+    const t = target;
+    if(t._flashTween){ t._flashTween.remove(false); }
+    t._flashTween = game.scene.scenes[0].tweens.add({ targets:t, alpha:0.2, yoyo:true, duration:80, repeat:2 });
+  }
+
+  // minimal game scenes objects must be defined before config uses them - declare as functions above, but Phaser expects references; reassign scenes in config below
+  // to ensure correct scoping we re-create the game when user starts
+
+  // window resize hook to adjust canvas size
+  window.addEventListener('resize', ()=>{ if(game){ game.scale.resize(window.innerWidth * 0.6, window.innerHeight * 0.78); } });
+
+  // Informational: export hero JSON to console when created
+  function exportHeroToConsole(hero){ console.log('Hero JSON:', JSON.stringify(hero, null, 2)); }
+
+  // Allow starting without building UI (for quick testing)
+  // Pre-create a default hero entry button (not shown) if someone wants
+
+  </script></body>
+</html>
